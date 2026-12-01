@@ -3,7 +3,7 @@
 // Code (highlighted, with changes against HEAD), Markdown (rendered or code), images and HTML
 // (its text and structure via Herdr's TextView) — pictures are drawn through copies in
 // the mod's hidden .cache/ (writing elsewhere under mods/ would reload the mod). ⌘F finds in
-// Code and Changes (viewer-find.js).
+// Code and Changes (viewer-find.js), and their text can be selected and copied (viewer-select.js).
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { props, panes, spaces, focused, shared, setShared, run, theme, readTextFile, watchFolder, exec, appHome, nextCommand } from "herdr";
@@ -127,6 +127,7 @@ export const viewerMethods = {
     this.openHunks = new Set();
     this.fit = true;
     this.initFind(cx);
+    this.initSelect();
     cx.spawn(async (cx) => {
       this.palettes = await loadPalettes();
       try { this.iconMap = JSON.parse(await readTextFile(`${appHome()}/${MOD}/icons.json`)); } catch { this.iconMap = null; }
@@ -171,7 +172,8 @@ export const viewerMethods = {
   showFile(file, cx) {
     this.shown = file;
     this.kind = viewerKind(file.path);
-    this.text = undefined; this.problem = null; this.lines = null; this.tokens = null;
+    this.text = undefined; this.problem = null; this.lines = null; this.rawLines = null; this.tokens = null;
+    this.clearSelection();
     this.hunks = []; this.openHunks = new Set();
     this.picture = null; this.dims = ""; this.bytes = 0;
     this.reload(cx);
@@ -210,7 +212,9 @@ export const viewerMethods = {
       if (cut === this.text) return;
       this.problem = null;
       this.text = cut;
-      this.lines = cut.replace(/\r/g, "").replace(/\t/g, "    ").split("\n");
+      this.rawLines = cut.replace(/\r/g, "").split("\n");
+      this.lines = this.rawLines.map((l) => l.replace(/\t/g, "    "));
+      this.clearSelection();
       this.tokens = cut.length > HIGHLIGHT_CHARS ? this.lines.map((l) => [["plain", l]]) : highlight(this.lines.join("\n"), file.path);
       if (this.kind === "markdown") this.loadMarkdownPictures(file, cx);
       cx.notify();
@@ -299,8 +303,9 @@ export const viewerMethods = {
       : this.codeView(t);
     const finding = this.finding && this.findable();
     return v_flex().id("code-explorer-viewer").size_full()
-      .track_focus(this.viewerFocus).on_key_down((e, cx) => this.findKey(e, cx))
+      .track_focus(this.viewerFocus).on_key_down((e, cx) => this.selectKey(e, cx) || this.findKey(e, cx))
       .on_mouse_down("left", () => this.viewerFocus.focus())
+      .on_window_mouse_up("left", () => this.selectEnd())
       .on_size_change((size, cx) => { if (size.width !== this.paneWidth) { this.paneWidth = size.width; cx.notify(); } }).min_h(0).min_w(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
       .child(this.viewerHeader(entry, t))
       .child(v_flex().flex_1().min_h(0).min_w(0).relative().child(body).when(finding, (el) => el.child(this.findBar(t))));
